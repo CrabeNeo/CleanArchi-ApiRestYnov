@@ -1,0 +1,19 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install -g npm@12.2.2
+      - run: npm ci
+      - name: Types
+        run: npm run typecheck
+      - name: Règle de dépendance (Clean Architecture)
+        run: npm run lint:archi
+      - name: Tests
+        run: npm test
+      - name: Banc d'essai du cœur métier
+        run: npm run banc

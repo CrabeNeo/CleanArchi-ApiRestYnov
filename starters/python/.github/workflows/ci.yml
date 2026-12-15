@@ -1,0 +1,17 @@
+name: CI
+on: [push, pull_request]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --extra dev
+      - name: Lint
+        run: uv run ruff check .
+      - name: Règle de dépendance (Clean Architecture)
+        run: uv run lint-imports
+      - name: Tests
+        run: uv run pytest --ignore=tests/banc
+      - name: Banc d'essai du cœur métier
+        run: uv run pytest tests/banc

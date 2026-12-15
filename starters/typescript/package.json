@@ -1,0 +1,24 @@
+{
+  "name": "tickethub",
+  "private": true,
+  "type": "module",
+  "packageManager": "npm@12.2.2",
+  "engines": { "node": ">=22.12", "npm": ">=11" },
+  "workspaces": ["services/*"],
+  "scripts": {
+    "test": "vitest run --project tests",
+    "test:watch": "vitest --project tests",
+    "banc": "vitest run --project banc --reporter=tree",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint:archi": "depcruise services --config .dependency-cruiser.cjs",
+    "ci": "npm run typecheck && npm run lint:archi && npm test && npm run banc"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "dependency-cruiser": "18.7.2",
+    "tsx": "4.23.15",
+    "typescript": "6.0.3",
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
+  }
+}

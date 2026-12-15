@@ -1,0 +1,64 @@
+[project]
+name = "tickethub"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi==0.162.2",
+  "uvicorn[standard]==0.54.0",
+  "pydantic==2.14.3",
+  "pydantic-settings==2.16.2",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "httpx==0.28.1",
+  "import-linter==2.16",
+  "ruff==0.17.4",
+]
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["services"]
+
+[tool.uv]
+# Les dépendances indirectes du verrou (uv.lock) ont toutes été publiées avant cette date.
+exclude-newer = "2026-11-26T00:00:00Z"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["services"]
+addopts = "-v"
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint]
+# Sous Windows, un dossier monté dans un conteneur rend tous les fichiers « exécutables » : on ignore EXE002.
+extend-ignore = ["EXE002"]
+
+# ── Règle de dépendance de la Clean Architecture, vérifiée par `lint-imports` ──
+# `main` (composition root) et `facade` (point d'entrée du banc d'essai) sont des points d'assemblage :
+# ils peuvent importer toutes les couches, et aucune couche ne les importe.
+[tool.importlinter]
+root_packages = ["booking_service"]
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Couches : infrastructure → application → domain"
+type = "layers"
+layers = [
+  "booking_service.main : booking_service.facade",
+  "booking_service.infrastructure",
+  "booking_service.application",
+  "booking_service.domain",
+]
+
+[[tool.importlinter.contracts]]
+name = "Le domaine et l'application n'importent aucun framework"
+type = "forbidden"
+source_modules = ["booking_service.domain", "booking_service.application"]
+forbidden_modules = ["fastapi", "pydantic", "pydantic_settings", "starlette", "uvicorn", "sqlalchemy", "psycopg", "asyncpg", "redis", "aio_pika", "httpx"]

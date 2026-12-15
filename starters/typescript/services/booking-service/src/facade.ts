@@ -87,8 +87,8 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
 
       // L'événement doit être publié, et ne pas avoir commencé (début strictement après maintenant).
       const estPublie = event.status === 'PUBLISHED'
-      const nACommencePas = event.startsAt.getTime() > deps.now().getTime()
-      if (!estPublie || !nACommencePas) {
+      const neCommencePas = event.startsAt.getTime() > deps.now().getTime()
+      if (!estPublie || !neCommencePas) {
         throw new BookingError('event-not-bookable')
       }
 

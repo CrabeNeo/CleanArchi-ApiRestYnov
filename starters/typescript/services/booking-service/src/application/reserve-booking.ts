@@ -15,6 +15,7 @@ export class ReserveBooking {
 
     const event = await this.catalog.findEvent(cmd.eventId)
     if (!event) throw new BookingError('event-not-found')
+    event.assertQuantityAllowed(cmd.quantity)
 
     const now = this.clock.now()
     event.assertBookable(now)

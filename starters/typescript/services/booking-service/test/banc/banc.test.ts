@@ -5,7 +5,7 @@
  * Il fournit l'heure (`now`), les identifiants (`nextId`) et le catalogue (`findEvent`).
  * Pour ajouter vos propres tests, créez d'autres fichiers dans `test/` (hors de `test/banc/`).
  */
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createBookingCore, type BookingCore, type EventInfo } from '../../src/facade.ts'
 
 const HEURE = 3_600_000
@@ -219,4 +219,45 @@ it("chaque réservation reçoit l'identifiant de nextId et l'heure de now", asyn
   allerA(new Date(DEBUT.getTime() + 3 * HEURE))
   const annulee = await core.cancel({ bookingId: premiere.id, userId: 'alice' })
   expect(annulee.cancelledAt?.getTime()).toBe(DEBUT.getTime() + 3 * HEURE)
+})
+
+describe('petit événement (50 places ou moins) : 4 places maximum par réservation', () => {
+  it('accepte 1 à 4 places sur un événement de 50 places', async () => {
+    const { reserver } = banc(evenement({ capacity: 50 }))
+    expect((await reserver(1, 'alice')).quantity).toBe(1)
+    expect((await reserver(4, 'bob')).quantity).toBe(4)
+  })
+
+  it('refuse 5 à 10 places sur un événement de 50 places', async () => {
+    const { reserver } = banc(evenement({ capacity: 50 }))
+    await refus(reserver(5), 'invalid-quantity')
+    await refus(reserver(10), 'invalid-quantity')
+  })
+
+  it('refuse 5 places sur un très petit événement (10 places)', async () => {
+    const { reserver } = banc(evenement({ capacity: 10 }))
+    await refus(reserver(5), 'invalid-quantity')
+  })
+
+  it("autorise jusqu'à 10 places sur un événement de 51 places", async () => {
+    const { reserver } = banc(evenement({ capacity: 51 }))
+    expect((await reserver(5, 'alice')).quantity).toBe(5)
+    expect((await reserver(10, 'bob')).quantity).toBe(10)
+  })
+
+  it('la limite générale de 10 places reste valable sur un grand événement', async () => {
+    const { reserver } = banc(evenement({ capacity: 100 }))
+    await refus(reserver(11), 'invalid-quantity')
+  })
+
+  it('un refus pour quantité ne consomme aucune place', async () => {
+    const { reserver } = banc(evenement({ capacity: 4 }))
+    await refus(reserver(5, 'alice'), 'invalid-quantity')
+    expect((await reserver(4, 'bob')).quantity).toBe(4)
+  })
+
+  it('un événement inconnu reste « event-not-found », même avec 5 places', async () => {
+    const { reserver } = banc(evenement())
+    await refus(reserver(5, 'alice', 'evt-inexistant'), 'event-not-found')
+  })
 })

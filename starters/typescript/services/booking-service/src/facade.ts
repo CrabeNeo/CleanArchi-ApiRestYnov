@@ -59,103 +59,48 @@ export interface BookingCore {
   get(query: { bookingId: string; userId: string }): Promise<BookingView>
 }
 
-/** Une règle métier violée. Le banc lit seulement la propriété `code`. */
-class BookingError extends Error {
-  constructor(readonly code: BookingErrorCode) {
-    super(code)
+import { CancelBooking } from './application/cancel-booking.ts'
+import { GetBooking } from './application/get-booking.ts'
+import { ReserveBooking } from './application/reserve-booking.ts'
+import type { Booking } from './domain/booking.ts'
+import { FunctionEventCatalog } from './infrastructure/function-event-catalog.ts'
+import { InMemoryBookingRepository } from './infrastructure/in-memory-booking-repository.ts'
+
+/** On ne rend jamais l'entité elle-même : l'appelant ne doit pas pouvoir modifier notre état. */
+function toView(booking: Booking): BookingView {
+  return {
+    id: booking.id,
+    eventId: booking.eventId,
+    userId: booking.userId,
+    quantity: booking.quantity,
+    totalCents: booking.totalCents,
+    currency: booking.currency,
+    status: booking.status,
+    createdAt: new Date(booking.createdAt),
+    cancelledAt: booking.cancelledAt && new Date(booking.cancelledAt),
   }
 }
 
+/** Point d'assemblage : branche les adaptateurs (infrastructure) aux cas d'utilisation (application). */
 export function createBookingCore(deps: BookingCoreDeps): BookingCore {
-  // Notre « base de données » en mémoire : toutes les réservations déjà faites, rangées par identifiant.
-  const bookings = new Map<string, BookingView>()
+  const catalog = new FunctionEventCatalog(deps.findEvent)
+  const bookings = new InMemoryBookingRepository()
+  const clock = { now: deps.now }
+  const ids = { nextId: deps.nextId }
+
+  const reserveBooking = new ReserveBooking(catalog, bookings, clock, ids)
+  const cancelBooking = new CancelBooking(bookings, clock)
+  const getBooking = new GetBooking(bookings)
 
   return {
-    async reserve({ eventId, userId, quantity }) {
-      // Règle : un nombre entier de places, de 1 à 10.
-      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
-        throw new BookingError('invalid-quantity')
-      }
-
-      // On demande l'événement au catalogue pour connaître son prix.
-      const event = await deps.findEvent(eventId)
-
-      // Le catalogue renvoie `null` quand l'événement n'existe pas.
-      if (!event) {
-        throw new BookingError('event-not-found')
-      }
-
-      // L'événement doit être publié, et ne pas avoir commencé (début strictement après maintenant).
-      const estPublie = event.status === 'PUBLISHED'
-      const neCommencePas = event.startsAt.getTime() > deps.now().getTime()
-      if (!estPublie || !neCommencePas) {
-        throw new BookingError('event-not-bookable')
-      }
-
-      // On compte les places déjà vendues pour CET événement.
-      let placesVendues = 0
-      for (const reservation of bookings.values()) {
-        if (reservation.eventId === eventId && reservation.status === 'CONFIRMED') {
-          placesVendues += reservation.quantity
-        }
-      }
-      if (placesVendues + quantity > event.capacity) {
-        throw new BookingError('event-sold-out')
-      }
-
-      const booking: BookingView = {
-        id: deps.nextId(),
-        eventId,
-        userId,
-        quantity,
-        totalCents: quantity * event.priceCents, // quantité × prix, en centimes
-        currency: event.currency,
-        status: 'CONFIRMED',
-        createdAt: deps.now(),
-        cancelledAt: null,
-      }
-
-      bookings.set(booking.id, booking) // on se souvient de cette réservation
-
-      return booking
+    async reserve(cmd) {
+      return toView(await reserveBooking.execute(cmd))
     },
-
-    // Pas encore écrits : on y viendra test après test.
-    async cancel({ bookingId, userId }) {
-      const booking = bookings.get(bookingId)
-      // Pour un autre utilisateur, la réservation « n'existe pas » : même erreur que si l'identifiant était faux.
-      if (!booking || booking.userId !== userId) {
-        throw new BookingError('booking-not-found')
-      }
-
-      // On n'annule pas deux fois.
-      if (booking.status === 'CANCELLED') {
-        throw new BookingError('booking-already-cancelled')
-      }
-
-      // La réservation ne contient pas la date de début : on la demande au catalogue.
-      const event = await deps.findEvent(booking.eventId)
-      if (!event) {
-        throw new BookingError('event-not-found')
-      }
-
-      // Annulable jusqu'à 24 h avant le début, 24 h pile comprises (donc >=).
-      const VINGT_QUATRE_HEURES = 24 * 60 * 60 * 1000
-      const tempsRestant = event.startsAt.getTime() - deps.now().getTime()
-      if (tempsRestant < VINGT_QUATRE_HEURES) {
-        throw new BookingError('cancellation-too-late')
-      }
-
-      booking.status = 'CANCELLED'
-      booking.cancelledAt = deps.now()
-      return booking
+    async cancel(cmd) {
+      return toView(await cancelBooking.execute(cmd))
     },
-    async get({ bookingId, userId }) {
-      const booking = bookings.get(bookingId)
-      if (!booking || booking.userId !== userId) {
-        throw new BookingError('booking-not-found')
-      }
-      return booking
+    async get(query) {
+      return toView(await getBooking.execute(query))
     },
   }
 }

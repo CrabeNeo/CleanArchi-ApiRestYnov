@@ -67,6 +67,9 @@ class BookingError extends Error {
 }
 
 export function createBookingCore(deps: BookingCoreDeps): BookingCore {
+  // Notre « base de données » en mémoire : toutes les réservations déjà faites, rangées par identifiant.
+  const bookings = new Map<string, BookingView>()
+
   return {
     async reserve({ eventId, userId, quantity }) {
       // Règle : un nombre entier de places, de 1 à 10.
@@ -82,6 +85,24 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
         throw new BookingError('event-not-found')
       }
 
+      // L'événement doit être publié, et ne pas avoir commencé (début strictement après maintenant).
+      const estPublie = event.status === 'PUBLISHED'
+      const nACommencePas = event.startsAt.getTime() > deps.now().getTime()
+      if (!estPublie || !nACommencePas) {
+        throw new BookingError('event-not-bookable')
+      }
+
+      // On compte les places déjà vendues pour CET événement.
+      let placesVendues = 0
+      for (const reservation of bookings.values()) {
+        if (reservation.eventId === eventId) {
+          placesVendues += reservation.quantity
+        }
+      }
+      if (placesVendues + quantity > event.capacity) {
+        throw new BookingError('event-sold-out')
+      }
+
       const booking: BookingView = {
         id: deps.nextId(),
         eventId,
@@ -94,12 +115,34 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
         cancelledAt: null,
       }
 
+      bookings.set(booking.id, booking) // on se souvient de cette réservation
+
       return booking
     },
 
     // Pas encore écrits : on y viendra test après test.
-    async cancel() {
-      throw new Error('pas encore')
+    async cancel({ bookingId }) {
+      const booking = bookings.get(bookingId)
+      if (!booking) {
+        throw new BookingError('booking-not-found')
+      }
+
+      // La réservation ne contient pas la date de début : on la demande au catalogue.
+      const event = await deps.findEvent(booking.eventId)
+      if (!event) {
+        throw new BookingError('event-not-found')
+      }
+
+      // Annulable jusqu'à 24 h avant le début, 24 h pile comprises (donc >=).
+      const VINGT_QUATRE_HEURES = 24 * 60 * 60 * 1000
+      const tempsRestant = event.startsAt.getTime() - deps.now().getTime()
+      if (tempsRestant < VINGT_QUATRE_HEURES) {
+        throw new BookingError('cancellation-too-late')
+      }
+
+      booking.status = 'CANCELLED'
+      booking.cancelledAt = deps.now()
+      return booking
     },
     async get() {
       throw new Error('pas encore')

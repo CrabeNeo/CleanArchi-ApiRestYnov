@@ -95,7 +95,7 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
       // On compte les places déjà vendues pour CET événement.
       let placesVendues = 0
       for (const reservation of bookings.values()) {
-        if (reservation.eventId === eventId) {
+        if (reservation.eventId === eventId && reservation.status === 'CONFIRMED') {
           placesVendues += reservation.quantity
         }
       }
@@ -121,10 +121,16 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
     },
 
     // Pas encore écrits : on y viendra test après test.
-    async cancel({ bookingId }) {
+    async cancel({ bookingId, userId }) {
       const booking = bookings.get(bookingId)
-      if (!booking) {
+      // Pour un autre utilisateur, la réservation « n'existe pas » : même erreur que si l'identifiant était faux.
+      if (!booking || booking.userId !== userId) {
         throw new BookingError('booking-not-found')
+      }
+
+      // On n'annule pas deux fois.
+      if (booking.status === 'CANCELLED') {
+        throw new BookingError('booking-already-cancelled')
       }
 
       // La réservation ne contient pas la date de début : on la demande au catalogue.
@@ -144,8 +150,12 @@ export function createBookingCore(deps: BookingCoreDeps): BookingCore {
       booking.cancelledAt = deps.now()
       return booking
     },
-    async get() {
-      throw new Error('pas encore')
+    async get({ bookingId, userId }) {
+      const booking = bookings.get(bookingId)
+      if (!booking || booking.userId !== userId) {
+        throw new BookingError('booking-not-found')
+      }
+      return booking
     },
   }
 }
